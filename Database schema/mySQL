@@ -1,0 +1,169 @@
+-- =====================================================================
+-- DATABASE SCHEMA: HỆ THỐNG BÁN LAPTOP ONLINE
+-- Gồm 8 bảng chính: users, categories, products, carts, cart_items,
+-- orders, order_items, payments
+-- =====================================================================
+
+CREATE DATABASE IF NOT EXISTS laptop_shop;
+USE laptop_shop;
+
+-- ---------------------------------------------------------------------
+-- 1. USERS - Đăng ký, đăng nhập, thông tin cá nhân, phân quyền
+-- Phụ trách: Trần Văn Thanh
+-- ---------------------------------------------------------------------
+CREATE TABLE users (
+    id            INT AUTO_INCREMENT PRIMARY KEY,
+    full_name     VARCHAR(100)  NOT NULL,
+    email         VARCHAR(150)  NOT NULL UNIQUE,
+    password      VARCHAR(255)  NOT NULL,          -- lưu password đã hash (bcrypt...)
+    phone         VARCHAR(20),
+    address       VARCHAR(255),
+    role          ENUM('user', 'admin') NOT NULL DEFAULT 'user',
+    is_active     TINYINT(1)    NOT NULL DEFAULT 1, -- khóa/mở tài khoản
+    created_at    DATETIME      DEFAULT CURRENT_TIMESTAMP,
+    updated_at    DATETIME      DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+);
+
+-- ---------------------------------------------------------------------
+-- 2. CATEGORIES - Danh mục sản phẩm
+-- Phụ trách: Lường Mạnh Duy
+-- ---------------------------------------------------------------------
+CREATE TABLE categories (
+    id            INT AUTO_INCREMENT PRIMARY KEY,
+    name          VARCHAR(100)  NOT NULL,           -- VD: Laptop Gaming, Laptop Văn Phòng
+    description   VARCHAR(255),
+    created_at    DATETIME      DEFAULT CURRENT_TIMESTAMP
+);
+
+-- ---------------------------------------------------------------------
+-- 3. PRODUCTS - Danh sách laptop, chi tiết sản phẩm, tìm kiếm/lọc
+-- Phụ trách: Lường Mạnh Duy
+-- ---------------------------------------------------------------------
+CREATE TABLE products (
+    id              INT AUTO_INCREMENT PRIMARY KEY,
+    category_id     INT           NOT NULL,
+    name            VARCHAR(150)  NOT NULL,
+    brand           VARCHAR(50),                    -- Dell, Asus, Lenovo...
+    description     TEXT,
+    price           DECIMAL(12,2) NOT NULL,
+    stock_quantity  INT           NOT NULL DEFAULT 0,
+    cpu             VARCHAR(100),
+    ram             VARCHAR(50),
+    storage         VARCHAR(50),
+    image_url       VARCHAR(255),
+    is_active       TINYINT(1)    NOT NULL DEFAULT 1,
+    created_at      DATETIME      DEFAULT CURRENT_TIMESTAMP,
+    updated_at      DATETIME      DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_products_category
+        FOREIGN KEY (category_id) REFERENCES categories(id)
+        ON DELETE RESTRICT ON UPDATE CASCADE
+);
+
+-- ---------------------------------------------------------------------
+-- 4. CARTS - Giỏ hàng của từng user
+-- Phụ trách: Vũ Nhân Kiệt
+-- ---------------------------------------------------------------------
+CREATE TABLE carts (
+    id            INT AUTO_INCREMENT PRIMARY KEY,
+    user_id       INT           NOT NULL UNIQUE,    -- mỗi user 1 giỏ hàng
+    created_at    DATETIME      DEFAULT CURRENT_TIMESTAMP,
+    updated_at    DATETIME      DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_carts_user
+        FOREIGN KEY (user_id) REFERENCES users(id)
+        ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+-- ---------------------------------------------------------------------
+-- 5. CART_ITEMS - Chi tiết sản phẩm trong giỏ hàng
+-- Phụ trách: Vũ Nhân Kiệt
+-- ---------------------------------------------------------------------
+CREATE TABLE cart_items (
+    id            INT AUTO_INCREMENT PRIMARY KEY,
+    cart_id       INT           NOT NULL,
+    product_id    INT           NOT NULL,
+    quantity      INT           NOT NULL DEFAULT 1,
+    created_at    DATETIME      DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_cartitems_cart
+        FOREIGN KEY (cart_id) REFERENCES carts(id)
+        ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT fk_cartitems_product
+        FOREIGN KEY (product_id) REFERENCES products(id)
+        ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT uq_cart_product UNIQUE (cart_id, product_id) -- 1 sp không lặp trong giỏ
+);
+
+-- ---------------------------------------------------------------------
+-- 6. ORDERS - Đơn hàng
+-- Phụ trách: Nguyễn Quang Huy
+-- ---------------------------------------------------------------------
+CREATE TABLE orders (
+    id                INT AUTO_INCREMENT PRIMARY KEY,
+    user_id           INT           NOT NULL,
+    total_amount      DECIMAL(12,2) NOT NULL,
+    status            ENUM('pending','confirmed','shipping','completed','cancelled')
+                                    NOT NULL DEFAULT 'pending',
+    shipping_address  VARCHAR(255)  NOT NULL,
+    note              VARCHAR(255),
+    created_at        DATETIME      DEFAULT CURRENT_TIMESTAMP,
+    updated_at        DATETIME      DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_orders_user
+        FOREIGN KEY (user_id) REFERENCES users(id)
+        ON DELETE RESTRICT ON UPDATE CASCADE
+);
+
+-- ---------------------------------------------------------------------
+-- 7. ORDER_ITEMS - Chi tiết sản phẩm trong đơn hàng
+-- Phụ trách: Nguyễn Quang Huy
+-- ---------------------------------------------------------------------
+CREATE TABLE order_items (
+    id            INT AUTO_INCREMENT PRIMARY KEY,
+    order_id      INT           NOT NULL,
+    product_id    INT           NOT NULL,
+    quantity      INT           NOT NULL,
+    price         DECIMAL(12,2) NOT NULL,   -- giá tại thời điểm mua (snapshot)
+
+    CONSTRAINT fk_orderitems_order
+        FOREIGN KEY (order_id) REFERENCES orders(id)
+        ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT fk_orderitems_product
+        FOREIGN KEY (product_id) REFERENCES products(id)
+        ON DELETE RESTRICT ON UPDATE CASCADE
+);
+
+-- ---------------------------------------------------------------------
+-- 8. PAYMENTS - Thanh toán đơn hàng
+-- Phụ trách: Nguyễn Quang Huy
+-- ---------------------------------------------------------------------
+CREATE TABLE payments (
+    id                INT AUTO_INCREMENT PRIMARY KEY,
+    order_id          INT           NOT NULL UNIQUE, -- 1 đơn hàng - 1 thanh toán
+    amount            DECIMAL(12,2) NOT NULL,
+    payment_method    ENUM('cod','bank_transfer','credit_card','momo','vnpay')
+                                    NOT NULL DEFAULT 'cod',
+    payment_status    ENUM('pending','paid','failed','refunded')
+                                    NOT NULL DEFAULT 'pending',
+    transaction_id    VARCHAR(100),
+    paid_at           DATETIME,
+    created_at        DATETIME      DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_payments_order
+        FOREIGN KEY (order_id) REFERENCES orders(id)
+        ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+-- =====================================================================
+-- GHI CHÚ VỀ QUAN HỆ (RELATIONSHIPS) GIỮA CÁC BẢNG
+-- =====================================================================
+-- users        1 --- N  carts          (1 user có 1 giỏ hàng)
+-- users        1 --- N  orders         (1 user có nhiều đơn hàng)
+-- categories   1 --- N  products       (1 danh mục có nhiều sản phẩm)
+-- carts        1 --- N  cart_items     (1 giỏ hàng có nhiều dòng sản phẩm)
+-- products     1 --- N  cart_items     (1 sản phẩm xuất hiện ở nhiều giỏ)
+-- orders       1 --- N  order_items    (1 đơn hàng có nhiều dòng sản phẩm)
+-- products     1 --- N  order_items    (1 sản phẩm xuất hiện ở nhiều đơn)
+-- orders       1 --- 1  payments       (1 đơn hàng có 1 thanh toán)
+-- =====================================================================
